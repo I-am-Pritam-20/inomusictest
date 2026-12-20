@@ -1,5 +1,5 @@
 diff --git a/a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/HeadlessJsMediaService.java b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/HeadlessJsMediaService.java
-index f2fd560..1d0f207 100644
+index f2fd560..048e279 100644
 --- a/a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/HeadlessJsMediaService.java
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/HeadlessJsMediaService.java
 @@ -181,7 +181,7 @@
@@ -7,7 +7,7 @@ index f2fd560..1d0f207 100644
      @SuppressLint("VisibleForTests")
      protected ReactContext getReactContext() {
 -        if (DefaultNewArchitectureEntryPoint.getBridgelessEnabled()) {
-+        if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) {
++        if (true) {
              ReactHost reactHost = getReactHost();
              Assertions.assertNotNull(reactHost, "React host is null in newArchitecture");
              return reactHost.getCurrentReactContext();
@@ -16,7 +16,7 @@ index f2fd560..1d0f207 100644
      private void createReactContextAndScheduleTask(final HeadlessJsTaskConfig taskConfig) {
  
 -        if (DefaultNewArchitectureEntryPoint.getBridgelessEnabled()) { // new arch
-+        if (BuildConfig.IS_NEW_ARCHITECTURE_ENABLED) { // new arch
++        if (true) { // new arch
              final ReactHost reactHost = getReactHost();
              reactHost.addReactInstanceEventListener(
                      new ReactInstanceEventListener() {
