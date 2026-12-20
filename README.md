@@ -1,113 +1,67 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# On-device resolve spike
 
-# Getting Started
+One question: **can a phone resolve and play YouTube audio entirely by itself, from its own IP, with no server?**
+This app resolves 6 dummy tracks on the device, plays them through react-native-track-player, and shows
+exactly what happened at each step.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## Install
 
-## Step 1: Start Metro
+**Into an existing RN app (recommended if RNTP v5 alpha already works there)**
+1. Copy `src/` into the app. Keep your own `index.js`; just make sure it registers the service:
+   `TrackPlayer.registerPlaybackService(() => PlaybackService)` with `import { PlaybackService } from './src/service'`
+2. Render `src/App.tsx` (or mount it on a test screen).
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+**Fresh app**
+1. `npx @react-native-community/cli init inomusictest`, then copy `src/`, `index.js`, `app.json` over it.
+2. `npm i react-native-track-player@5.0.0-alpha0` and follow RNTP's Android setup.
+3. `npx react-native run-android`
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+No other dependencies. The core deliberately avoids `URL`/`URLSearchParams`, `Array.prototype.at` and any polyfill.
 
-```sh
-# Using npm
-npm start
+## Run these in order
 
-# OR using Yarn
-yarn start
+| # | Action | What a good result means |
+|---|---|---|
+| 1 | **Run runtime checks** | `new Function()` ✓ means dynamic code runs on this Hermes build (needed for BotGuard / executing player JS). ✗ is fine for the ANDROID_VR path but rules those out. |
+| 2 | **Probe iframe_api + cipher** | `OK` means this device IP can fetch the player that keeps failing on servers. "cipher failed at X" means the regexes are stale, which is the remote-config case. |
+| 3 | Tap a track | Diagnostics shows the attempt log. `✓ ANDROID_VR` means resolution works from a device IP. |
+| 4 | Read "egress IP seen" | Should be this phone's public IP. Switch Wi-Fi ↔ mobile data and it should change. |
+| 5 | "CDN check" | `HTTP 206` means googlevideo will serve this URL to this device. `403` → flip "Send ANDROID_VR User-Agent". |
+| 6 | **Speed test** | Healthy is hundreds of kbps or more. A very slow result plus `n param: present` means throttling. |
+| 7 | Play, then tap the progress bar | Seeking sends Range requests; it should jump without restarting. |
+| 8 | Lock the screen / use the notification | Play, pause, ±10s, next, previous. Next/previous come back through the service. |
+| 9 | **Switch network mid-playback** | Stream URLs are generally bound to the requesting IP. If it dies with a PlaybackError, that is the answer; tap Re-resolve. |
+| 10 | Tap through all 6 | Count how many resolve and play. Failures show their reason. |
+
+Use **Share** in the log panel to send the whole log back.
+
+## Files
+
+```
+src/core/       RN-free logic (also runs in Node)
+  config.ts     client identity, cookie, cipher patterns: the "remote config" candidates
+  http.ts       fetch wrappers (timeouts, consent cookie, credentials:'omit')
+  innertube.ts  raw ANDROID_VR + TV-embedded player calls
+  cipher.ts     regex cipher extraction + decipher
+  resolver.ts   two-tier resolve, format picking, attempt log
+  probes.ts     URL check, speed test, runtime checks, iframe_api probe
+src/player/     RNTP setup + remote-command bus
+src/service.ts  notification / lock-screen handlers
+src/ui/         dummy UI
+src/data/tracks.ts   the 6 test IDs (edit freely)
+scripts/selftest.ts  core logic against a mocked fetch: `npx tsx scripts/selftest.ts`
 ```
 
-## Step 2: Build and run your app
+## What was and wasn't verified
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+- **Type-checked** (strict) against real `react-native@0.89.1` and `react-native-track-player@5.0.0-alpha0` types. That caught two real errors, both fixed.
+- **`selftest.ts`: 48/48 passing.** The cipher is checked against the JS engine running the same code, across several signature lengths. The tier fallback, format picking, dubbed-track skipping, URL-parameter parsing and probes are covered.
+- **Not run on a device, and not run against real YouTube.** The sandbox can't reach it. The mocks prove the logic, not that YouTube accepts these requests from your phone. That is what this app is for.
 
-### Android
+## Assumptions to confirm on the phone
 
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
-```
-
-### iOS
-
-New apps use Swift Package Manager (SPM) for iOS dependencies. `init` sets this up for you, so you do not need CocoaPods or `pod install`.
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-When you add or remove a native library, the next iOS build picks up the change. To refresh the Swift Package Manager setup by hand, run:
-
-```sh
-npx react-native spm update
-```
-
-If `init` printed a warning that the Swift Package Manager setup failed, run this command in the project folder, then try again:
-
-```sh
-npx react-native spm add --deintegrate
-```
-
-#### Using CocoaPods instead
-
-To create a new app with CocoaPods, add `--skip-spm` to the `init` command:
-
-```sh
-npx @react-native-community/cli@latest init MyApp --skip-spm
-```
-
-To switch an existing app from Swift Package Manager to CocoaPods, run:
-
-```sh
-npx react-native spm deinit
-bundle install
-cd ios && bundle exec pod install
-```
-
-With CocoaPods, run `bundle exec pod install` again each time you update your native dependencies. For more information, see the [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+- **Custom `Cookie` / `User-Agent` headers reach the wire on RN Android.** `credentials: 'omit'` is meant to stop OkHttp's cookie jar from overriding the cookie. I believe that's right but haven't confirmed it.
+- **ANDROID_VR is not blocked or token-gated on your carrier IP.** It worked from a server before; YouTube can tighten this.
+- **ExoPlayer plays these URLs as-is.** Possibly it needs the VR User-Agent, hence the toggle.
+- **The RNTP v5 alpha API.** I used `setupPlayer`, `updateOptions`, `reset`, `add`, `play`, `seekTo`, `seekBy`, `usePlaybackState` and `useProgress`, as typed in `5.0.0-alpha0`. If your alpha differs, setup.ts and App.tsx are the only files that touch it.
+- Android only; iOS cookie handling differs.
