@@ -3,6 +3,7 @@ import { ScrollView, Share, StatusBar, StyleSheet, Text, View } from 'react-nati
 import TrackPlayer, { Event, State, usePlaybackState, useProgress } from 'react-native-track-player';
 import { CONFIG } from './src/core/config';
 import { errMsg } from './src/core/format';
+import { probeHeaderEcho, runClientMatrix, type EchoLine, type MatrixRow } from './src/core/experiments';
 import { clearLog, getLog, log, subscribeLog } from './src/core/log';
 import {
   probeIframeApi,
@@ -17,6 +18,7 @@ import { remoteBus } from './src/player/remoteBus';
 import { ensurePlayerReady } from './src/player/setup';
 import { DiagnosticsPanel } from './src/ui/DiagnosticsPanel';
 import { LogPanel } from './src/ui/LogPanel';
+import { MatrixPanel } from './src/ui/MatrixPanel';
 import { MiniPlayer } from './src/ui/MiniPlayer';
 import { RuntimePanel } from './src/ui/RuntimePanel';
 import { colors } from './src/ui/theme';
@@ -28,6 +30,12 @@ export default function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [useClientUa, setUseClientUa] = useState(false);
   const [preferWebm, setPreferWebm] = useState(false);
+  const [clientHeaders, setClientHeaders] = useState(false);
+  const [echoLines, setEchoLines] = useState<EchoLine[] | null>(null);
+  const [echoError, setEchoError] = useState<string | null>(null);
+  const [echoBusy, setEchoBusy] = useState(false);
+  const [matrixRows, setMatrixRows] = useState<MatrixRow[]>([]);
+  const [matrixBusy, setMatrixBusy] = useState(false);
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   const [runtimeLines, setRuntimeLines] = useState<CheckLine[] | null>(null);
@@ -43,8 +51,8 @@ export default function App() {
   entriesRef.current = entries;
   const activeRef = useRef(activeId);
   activeRef.current = activeId;
-  const optsRef = useRef({ useClientUa, preferWebm });
-  optsRef.current = { useClientUa, preferWebm };
+  const optsRef = useRef({ useClientUa, preferWebm, clientHeaders });
+  optsRef.current = { useClientUa, preferWebm, clientHeaders };
 
   const patch = useCallback((id: string, update: Partial<Entry>) => {
     setEntries((prev) => {
@@ -80,7 +88,10 @@ export default function App() {
 
       patch(id, { phase: 'resolving', error: undefined, probe: undefined, speed: undefined });
       try {
-        const resolved = await resolveTrack(id, { prefer: optsRef.current.preferWebm ? 'webm' : 'm4a' });
+        const resolved = await resolveTrack(id, {
+          prefer: optsRef.current.preferWebm ? 'webm' : 'm4a',
+          clientHeaders: optsRef.current.clientHeaders,
+        });
         patch(id, { phase: 'ready', resolved, attempts: resolved.attempts, error: undefined });
         void runProbe(id, resolved); // automatic "will the CDN serve this?" check
         return resolved;
@@ -140,7 +151,7 @@ export default function App() {
   useEffect(() => {
     ensurePlayerReady().catch((e) => log(`player setup failed: ${errMsg(e)}`));
     const subs = [
-      TrackPlayer.addEventListener(Event.PlaybackError, (e: any) => {
+      TrackPlayer.addEventListener(Event.PlaybackError, (e) => {
         const message = `${e.code}: ${e.message}`;
         setPlayerError(message);
         log(`PlaybackError ${message}`);
@@ -195,6 +206,22 @@ export default function App() {
           lines={runtimeLines}
           iframeResult={iframeResult}
           iframeBusy={iframeBusy}
+          echoLines={echoLines}
+          echoError={echoError}
+          echoBusy={echoBusy}
+          onEcho={async () => {
+            setEchoBusy(true);
+            setEchoError(null);
+            try {
+              const lines = await probeHeaderEcho();
+              setEchoLines(lines);
+              lines.forEach((l) => log(`echo ${l.ok ? 'PASS' : 'FAIL'} ${l.header}: ${l.ok ? 'unchanged' : `got ${l.received ?? 'MISSING'}`}`));
+            } catch (e) {
+              setEchoError(errMsg(e));
+              log(`header echo failed: ${errMsg(e)}`);
+            }
+            setEchoBusy(false);
+          }}
           onRunChecks={() => {
             const lines = runRuntimeChecks();
             setRuntimeLines(lines);
@@ -233,6 +260,8 @@ export default function App() {
           playerError={playerError}
           useClientUa={useClientUa}
           preferWebm={preferWebm}
+          clientHeaders={clientHeaders}
+          onToggleClientHeaders={setClientHeaders}
           onToggleClientUa={setUseClientUa}
           onTogglePreferWebm={setPreferWebm}
           onResolve={() => activeId && void resolve(activeId, true)}
@@ -250,6 +279,24 @@ export default function App() {
             }
           }}
           onPlay={() => activeId && void play(activeId)}
+        />
+
+        <MatrixPanel
+          trackLabel={activeResolved?.title ?? activeSeed?.label}
+          rows={matrixRows}
+          busy={matrixBusy}
+          disabled={!activeId}
+          onRun={async () => {
+            if (!activeId) return;
+            setMatrixRows([]);
+            setMatrixBusy(true);
+            try {
+              await runClientMatrix(activeId, (row) => setMatrixRows((prev) => [...prev, row]));
+            } catch (e) {
+              log(`matrix failed: ${errMsg(e)}`);
+            }
+            setMatrixBusy(false);
+          }}
         />
 
         <LogPanel

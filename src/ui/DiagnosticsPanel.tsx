@@ -14,6 +14,8 @@ interface Props {
   playerError: string | null;
   useClientUa: boolean;
   preferWebm: boolean;
+  clientHeaders: boolean;
+  onToggleClientHeaders: (value: boolean) => void;
   onToggleClientUa: (value: boolean) => void;
   onTogglePreferWebm: (value: boolean) => void;
   onResolve: () => void;
@@ -101,6 +103,10 @@ export function DiagnosticsPanel(p: Props) {
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>Send ANDROID_VR User-Agent to the player</Text>
             <Switch value={p.useClientUa} onValueChange={p.onToggleClientUa} />
+          </View>
+          <View style={styles.switchRow}>
+            <Text style={styles.switchLabel}>Send X-YouTube-Client-* / Origin / visitor headers (yt-dlp style)</Text>
+            <Switch value={p.clientHeaders} onValueChange={p.onToggleClientHeaders} />
           </View>
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>Prefer opus/webm (else AAC/m4a)</Text>

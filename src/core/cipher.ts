@@ -22,6 +22,25 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * A hint for "why didn't the cipher callsite match": prefer a .split("")
+ * that has a .join("") shortly after it (the shape of a cipher function)
+ * over the first .split("") in the file, which is usually an unrelated helper.
+ */
+function splitJoinHint(playerJs: string): string {
+  const splitter = /\.split\(""\)/g;
+  let first: number | undefined;
+  let match: RegExpExecArray | null;
+  while ((match = splitter.exec(playerJs)) !== null) {
+    if (first === undefined) first = match.index;
+    if (playerJs.slice(match.index, match.index + 400).includes('.join("")')) {
+      return playerJs.slice(Math.max(0, match.index - 120), match.index + 280);
+    }
+  }
+  if (first !== undefined) return `no split/join pair; first split: ${playerJs.slice(Math.max(0, first - 80), first + 120)}`;
+  return '.split("") not found anywhere in the file';
+}
+
 export function extractCipherManifest(
   playerJs: string,
   patterns: CipherPatterns = CIPHER_PATTERNS,
@@ -35,10 +54,7 @@ export function extractCipherManifest(
 
   const callsite = playerJs.match(new RegExp(patterns.callsite.pattern, patterns.callsite.flags))?.[0];
   if (!callsite) {
-    const idx = playerJs.indexOf('.split("")');
-    const hint =
-      idx >= 0 ? playerJs.slice(Math.max(0, idx - 150), idx + 150) : '.split("") not found anywhere in the file';
-    return { manifest: null, failedAt: 'callsite', hint };
+    return { manifest: null, failedAt: 'callsite', hint: splitJoinHint(playerJs) };
   }
 
   const containerName = callsite.match(new RegExp(patterns.containerName))?.[1];
@@ -119,4 +135,14 @@ export async function getPlayerJs(): Promise<PlayerJs> {
   const js = await baseRes.text();
   cachedPlayerJs = { version, js };
   return cachedPlayerJs;
+}
+
+/** signatureTimestamp only (the JS-player clients need it even when the cipher can't be parsed). */
+export async function getSignatureTimestamp(): Promise<string | undefined> {
+  try {
+    const { js } = await getPlayerJs();
+    return js.match(new RegExp(CIPHER_PATTERNS.signatureTimestamp))?.[1];
+  } catch {
+    return undefined;
+  }
 }

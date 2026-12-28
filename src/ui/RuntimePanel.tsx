@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import type { EchoLine } from '../core/experiments';
 import type { CheckLine } from '../core/probes';
 import { Btn } from './Btn';
 import { colors } from './theme';
@@ -8,11 +9,25 @@ interface Props {
   lines: CheckLine[] | null;
   iframeResult: string | null;
   iframeBusy: boolean;
+  echoLines: EchoLine[] | null;
+  echoError: string | null;
+  echoBusy: boolean;
   onRunChecks: () => void;
   onProbeIframe: () => void;
+  onEcho: () => void;
 }
 
-export function RuntimePanel({ lines, iframeResult, iframeBusy, onRunChecks, onProbeIframe }: Props) {
+export function RuntimePanel({
+  lines,
+  iframeResult,
+  iframeBusy,
+  echoLines,
+  echoError,
+  echoBusy,
+  onRunChecks,
+  onProbeIframe,
+  onEcho,
+}: Props) {
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>Environment checks</Text>
@@ -20,6 +35,7 @@ export function RuntimePanel({ lines, iframeResult, iframeBusy, onRunChecks, onP
       <View style={styles.actions}>
         <Btn label="Run runtime checks" onPress={onRunChecks} />
         <Btn label={iframeBusy ? 'Probing…' : 'Probe iframe_api + cipher'} onPress={onProbeIframe} disabled={iframeBusy} />
+        <Btn label={echoBusy ? 'Echoing…' : 'Echo request headers'} onPress={onEcho} disabled={echoBusy} />
       </View>
 
       {lines?.map((l) => (
@@ -31,6 +47,22 @@ export function RuntimePanel({ lines, iframeResult, iframeBusy, onRunChecks, onP
           </Text>
         </View>
       ))}
+
+      {echoError ? <Text style={[styles.iframe, { color: colors.error }]}>header echo failed: {echoError}</Text> : null}
+      {echoLines ? (
+        <View style={styles.echo}>
+          <Text style={styles.echoHead}>Headers: sent → received (httpbin.org)</Text>
+          {echoLines.map((l) => (
+            <View key={l.header} style={styles.line}>
+              <Text style={[styles.mark, { color: l.ok ? colors.accent : colors.error }]}>{l.ok ? '✓' : '✗'}</Text>
+              <Text style={styles.echoName}>{l.header}</Text>
+              <Text style={styles.detail} numberOfLines={3}>
+                {l.ok ? 'delivered unchanged' : `got: ${l.received ?? 'MISSING'}`}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
 
       {iframeResult ? (
         <Text style={[styles.iframe, { color: iframeResult.startsWith('OK') ? colors.accent : colors.warn }]}>{iframeResult}</Text>
@@ -49,4 +81,7 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontSize: 12, fontWeight: '600', width: 120 },
   detail: { color: colors.muted, fontSize: 11, flex: 1 },
   iframe: { fontSize: 11, marginTop: 10, fontFamily: 'monospace' },
+  echo: { marginTop: 12 },
+  echoHead: { color: colors.muted, fontSize: 10, textTransform: 'uppercase', letterSpacing: 0.6 },
+  echoName: { color: colors.text, fontSize: 11, fontWeight: '600', width: 150 },
 });

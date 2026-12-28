@@ -60,6 +60,7 @@ export interface ResolvedTrack {
 
 export interface ResolveOptions {
   prefer: AudioPreference;
+  clientHeaders?: boolean; // add yt-dlp-style X-YouTube-Client-* / Origin / visitor headers
 }
 
 export type ResolveFailure = Error & { attempts: Attempt[] };
@@ -170,10 +171,11 @@ async function attemptAndroidVr(
   videoId: string,
   prefer: AudioPreference,
   attempts: Attempt[],
+  clientHeaders: boolean,
 ): Promise<Candidate | undefined> {
   const t = Date.now();
   try {
-    const response = await fetchAndroidVrPlayer(videoId);
+    const response = await fetchAndroidVrPlayer(videoId, clientHeaders);
     const playability = response.playabilityStatus?.status;
     if (playability !== 'OK') {
       attempts.push({
@@ -181,6 +183,7 @@ async function attemptAndroidVr(
         ok: false,
         playability,
         reason: response.playabilityStatus?.reason,
+        note: `raw playabilityStatus: ${JSON.stringify(response.playabilityStatus).slice(0, 300)}`,
         ms: Date.now() - t,
       });
       return undefined;
@@ -208,6 +211,7 @@ async function attemptEmbedded(
   videoId: string,
   prefer: AudioPreference,
   attempts: Attempt[],
+  clientHeaders: boolean,
 ): Promise<Candidate | undefined> {
   const t = Date.now();
   const notes: string[] = [];
@@ -227,7 +231,7 @@ async function attemptEmbedded(
   }
 
   try {
-    const response = await fetchEmbeddedPlayer(videoId, manifest?.signatureTimestamp);
+    const response = await fetchEmbeddedPlayer(videoId, manifest?.signatureTimestamp, clientHeaders);
     const playability = response.playabilityStatus?.status;
     if (playability !== 'OK') {
       attempts.push({
@@ -271,10 +275,11 @@ export async function resolveTrack(videoId: string, options: ResolveOptions): Pr
   const t0 = Date.now();
   const attempts: Attempt[] = [];
 
-  let candidate = await attemptAndroidVr(videoId, options.prefer, attempts);
+  const clientHeaders = options.clientHeaders ?? false;
+  let candidate = await attemptAndroidVr(videoId, options.prefer, attempts, clientHeaders);
   if (!candidate) {
     log(`resolve ${videoId}: ANDROID_VR failed, trying TV_EMBEDDED`);
-    candidate = await attemptEmbedded(videoId, options.prefer, attempts);
+    candidate = await attemptEmbedded(videoId, options.prefer, attempts, clientHeaders);
   }
   if (!candidate) {
     const failure = makeFailure(`Could not resolve ${videoId}. ${summarize(attempts)}`, attempts);
